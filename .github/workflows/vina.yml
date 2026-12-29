@@ -1,0 +1,26 @@
+# Optional: rebuild libvina.so (AutoDock Vina 1.2.5) from the public sources, for Android arm64.
+# A ready-made copy is already shipped in app/src/main/jniLibs/arm64-v8a/libvina.so.
+# Facultatif : reconstruit libvina.so (AutoDock Vina 1.2.5) depuis les sources publiques, pour Android arm64.
+# Une copie prête à l'emploi est déjà fournie dans app/src/main/jniLibs/arm64-v8a/libvina.so.
+name: Build libvina.so
+on: workflow_dispatch
+jobs:
+  vina:
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install build tools and static Boost
+        run: sudo apt-get update && sudo apt-get install -y g++ make libboost-filesystem-dev libboost-program-options-dev libboost-serialization-dev libboost-thread-dev libboost-system-dev
+      - name: Get Vina 1.2.5 sources (unmodified)
+        run: |
+          curl -L -o vina.tgz https://github.com/ccsb-scripps/AutoDock-Vina/archive/refs/tags/v1.2.5.tar.gz
+          mkdir vina-src && tar xzf vina.tgz -C vina-src --strip-components=1
+      - name: Build static executable with the Android SIGSYS entry stub
+        run: |
+          bash QuantumChem/tools/vina/build_vina.sh vina-src libvina.so
+          strip libvina.so
+          ls -l libvina.so
+      - uses: actions/upload-artifact@v4
+        with:
+          name: libvina
+          path: libvina.so
