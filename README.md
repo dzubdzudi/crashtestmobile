@@ -15,7 +15,9 @@ Removed compared with the PC version: NEB, 2D and 1D1D scans, MD, QtaiM/MM docki
 
 Limits: GFN2-xTB is semi-empirical (absolute energies are uncertain by several tens of kJ/mol). Vina scores are rough estimates of binding. Receptor preparation keeps standard residues and common metals only; cofactors and non-standard residues are dropped. Non-polar hydrogens of the ligand are not reconstructed in poses.
 
-Build: the APK is built by GitHub Actions (`.github/workflows/build.yml`, xtb). `libvina.so` is already included in `app/src/main/jniLibs/arm64-v8a/`; the optional workflow `vina.yml` rebuilds it from the public Vina 1.2.5 sources (`tools/vina/`).
+Build: put the contents of this folder at the **root** of the repository, then Actions → **Build APK** → Run workflow, and take the APK from the run's artifacts. Both native binaries are already committed in `app/src/main/jniLibs/arm64-v8a/`, so the workflow only runs Gradle: `libxtb.so` (xtb 6.7.1, 7.4 MB) and `libvina.so` (AutoDock Vina 1.2.5, 3.0 MB). Check that `.gitignore` does not exclude `*.so`. The two optional workflows `xtb.yml` and `vina.yml` rebuild those binaries from the public sources with the scripts in `tools/`.
+
+Note for anyone rebuilding xtb for arm64: `-fno-tree-vectorize` is required. At `-O2` with automatic vectorization (gfortran 13, aarch64) the analytical gradient of xtb comes out wrong — energies stay correct, but any geometry optimization drifts away. Without vectorization, energies, gradients, frequencies and charges match the official x86_64 build to the last printed digit (checked on water, benzene and a 76-atom cluster).
 
 License: GPL-3.0, © 2026 Lilian Rouillé. Third-party components: see `THIRD_PARTY_LICENSES.md`.
 
@@ -36,6 +38,8 @@ Retiré par rapport à la version PC : NEB, scans 2D et 1D1D, MD, docking QtaiM/
 
 Limites : GFN2-xTB est semi-empirique (énergies absolues incertaines de plusieurs dizaines de kJ/mol). Les scores Vina sont des estimations grossières. La préparation du récepteur garde les résidus standard et les métaux courants ; cofacteurs et résidus non standard sont écartés. Les H non polaires du ligand ne sont pas reconstruits dans les poses.
 
-Compilation : l'APK est construit par GitHub Actions (`.github/workflows/build.yml`, xtb). `libvina.so` est déjà inclus dans `app/src/main/jniLibs/arm64-v8a/` ; le workflow facultatif `vina.yml` le reconstruit depuis les sources publiques de Vina 1.2.5 (`tools/vina/`).
+Compilation : placer le contenu de ce dossier à la **racine** du dépôt, puis Actions → **Build APK** → Run workflow, et récupérer l'APK dans les artefacts de l'exécution. Les deux binaires natifs sont déjà dans le dépôt, sous `app/src/main/jniLibs/arm64-v8a/`, et le workflow ne fait donc que lancer Gradle : `libxtb.so` (xtb 6.7.1, 7,4 Mo) et `libvina.so` (AutoDock Vina 1.2.5, 3,0 Mo). Vérifier que `.gitignore` n'exclut pas `*.so`. Les deux workflows facultatifs `xtb.yml` et `vina.yml` reconstruisent ces binaires depuis les sources publiques, avec les scripts de `tools/`.
+
+Remarque pour qui recompile xtb pour arm64 : `-fno-tree-vectorize` est obligatoire. À `-O2` avec vectorisation automatique (gfortran 13, aarch64), le gradient analytique d'xtb est faux — les énergies restent correctes, mais toute optimisation de géométrie part à la dérive. Sans vectorisation, énergies, gradients, fréquences et charges sont identiques, jusqu'au dernier chiffre affiché, à ceux de la version officielle x86_64 (vérifié sur l'eau, le benzène et un agrégat de 76 atomes).
 
 Licence : GPL-3.0, © 2026 Lilian Rouillé. Composants tiers : voir `THIRD_PARTY_LICENSES.md`.
