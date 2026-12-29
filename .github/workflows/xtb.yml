@@ -1,0 +1,33 @@
+# Optional: rebuild libxtb.so (xtb 6.7.1) for Android arm64 from the public sources.
+# A ready-made copy is already in app/src/main/jniLibs/arm64-v8a/libxtb.so.
+# Facultatif : reconstruit libxtb.so (xtb 6.7.1) pour Android arm64 depuis les sources publiques.
+# Une copie prête à l'emploi est déjà dans app/src/main/jniLibs/arm64-v8a/libxtb.so.
+name: Build libxtb.so
+on: workflow_dispatch
+jobs:
+  xtb:
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install build tools and static LAPACK
+        run: sudo apt-get update && sudo apt-get install -y gfortran ninja-build python3-pip liblapack-dev libblas-dev && pip3 install --break-system-packages meson
+      - name: Get xtb 6.7.1 sources (unmodified)
+        run: |
+          curl -L -o xtb.tgz https://codeload.github.com/grimme-lab/xtb/tar.gz/refs/tags/v6.7.1
+          mkdir xtb-src && tar xzf xtb.tgz -C xtb-src --strip-components=1
+      - name: Build the static executable
+        run: |
+          bash tools/xtb/build_xtb.sh xtb-src libxtb.so
+          ls -l libxtb.so
+      - name: Check the energy and the gradient against the reference values
+        run: |
+          printf '3\n\nO 0.0 0.0 0.1173\nH 0.0 0.7572 -0.4692\nH 0.0 -0.7572 -0.4692\n' > w.xyz
+          GLIBC_TUNABLES=glibc.pthread.rseq=0 ./libxtb.so w.xyz --gfn 2 | tee w.out
+          # Same values as the official x86_64 build of xtb 6.7.1 for this water geometry.
+          # Mêmes valeurs que la version officielle x86_64 d'xtb 6.7.1 pour cette géométrie de l'eau.
+          grep -q -- "-5.070370761845" w.out
+          grep -q -- "0.0072215" w.out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: libxtb
+          path: libxtb.so

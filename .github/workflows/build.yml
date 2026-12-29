@@ -1,0 +1,27 @@
+# Builds the APK. Both native binaries (libxtb.so, libvina.so) are already committed in
+# app/src/main/jniLibs/arm64-v8a/, so this workflow only runs Gradle.
+# Construit l'APK. Les deux binaires natifs (libxtb.so, libvina.so) sont déjà dans le dépôt,
+# sous app/src/main/jniLibs/arm64-v8a/ : ce workflow ne fait donc que lancer Gradle.
+name: Build APK
+on:
+  push:
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check that the native binaries are present
+        run: |
+          ls -l app/src/main/jniLibs/arm64-v8a/
+          test -s app/src/main/jniLibs/arm64-v8a/libxtb.so
+          test -s app/src/main/jniLibs/arm64-v8a/libvina.so
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17 }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: "8.7" }
+      - run: gradle assembleDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Lilian-apk
+          path: app/build/outputs/apk/debug/*.apk

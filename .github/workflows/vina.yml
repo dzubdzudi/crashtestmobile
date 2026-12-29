@@ -17,7 +17,7 @@ jobs:
           mkdir vina-src && tar xzf vina.tgz -C vina-src --strip-components=1
       - name: Build static executable with the Android SIGSYS entry stub
         run: |
-          bash QuantumChem/tools/vina/build_vina.sh vina-src libvina.so
+          bash tools/vina/build_vina.sh vina-src libvina.so
           strip libvina.so
           ls -l libvina.so
       - uses: actions/upload-artifact@v4
