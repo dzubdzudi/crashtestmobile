@@ -452,6 +452,8 @@ fun App() {
     var dkLigMol by remember { mutableStateOf<Mol?>(null) }
     var dkView by remember { mutableStateOf<Mol?>(null) }
     var dkNLig by remember { mutableStateOf(0) }
+    var dkLabels by remember { mutableStateOf(mapOf<Int, String>()) }
+    var dkTags by remember { mutableStateOf(true) }
     var dkShow by remember { mutableStateOf(false) }
     var dkOut by remember { mutableStateOf("") }
     val openPdb = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: android.net.Uri? ->
@@ -954,10 +956,10 @@ fun App() {
         val p = dkPoses.getOrNull(i) ?: return
         dkSel = i
         val pm = poseAtomsToMol(lm, lp.order, p)
-        val pk = pocketMol(rec, p.xyz)
+        val pk = pocketAround(rec, p.xyz)
         val offs = pm.atoms.size
-        val all = Mol(pm.atoms + pk.atoms, pm.bonds + pk.bonds.map { Bond(it.a + offs, it.b + offs, it.o) })
-        dkNLig = offs; dkView = all; dkShow = true
+        val all = Mol(pm.atoms + pk.mol.atoms, pm.bonds + pk.mol.bonds.map { Bond(it.a + offs, it.b + offs, it.o) })
+        dkNLig = offs; dkView = all; dkLabels = pk.labels.mapKeys { it.key + offs }; dkShow = true
         focus(all)
     }
     fun runDock() {
@@ -1329,6 +1331,7 @@ fun App() {
                 val bondsV = if (sf != null && sf.size == 3 * mol.atoms.size) dynBonds(vat, mol.bonds) else shown.bonds
                 val qShow = if (chType == "CM5" && qC.size == mol.atoms.size) qC else charges
                 val isDock = shown !== mol
+                val tags = ArrayList<Triple<Float, Float, String>>()
                 fun scr(i: Int) = Offset(pr[i].first * U * scale + (off.x + cs.width / 2f), pr[i].second * U * scale + (off.y + cs.height / 2f))
                 fun cyl(c: Color, a: Offset, b: Offset, w: Float) {
                     drawLine(lerp(c, Color.Black, 0.45f), a, b, strokeWidth = w, cap = StrokeCap.Round)
@@ -1354,8 +1357,10 @@ fun App() {
                 shown.atoms.forEachIndexed { i, a ->
                     val s = scr(i)
                     val isPk = isDock && i >= dkNLig
-                    val base = if (isPk) lerp(Color(cpk[a.el] ?: 0xFFFF69B4), Color(0xFF55606B), 0.6f) else Color(cpk[a.el] ?: 0xFFFF69B4)
-                    val r = ((if (isPk) 0.1f else if (a.el == "H") 0.2f else 0.3f) * U * scale * (1f + pr[i].third * 0.06f)).coerceAtLeast(if (isPk) 3f else 6f)
+                    val tag = if (isPk && dkTags) dkLabels[i] else null
+                    val base = if (tag != null) Color(0xFF46965A) else if (isPk) lerp(Color(cpk[a.el] ?: 0xFFFF69B4), Color(0xFF55606B), 0.6f) else Color(cpk[a.el] ?: 0xFFFF69B4)
+                    val r = ((if (tag != null) 0.38f else if (isPk) 0.1f else if (a.el == "H") 0.2f else 0.3f) * U * scale * (1f + pr[i].third * 0.06f)).coerceAtLeast(if (tag != null) 7f else if (isPk) 3f else 6f)
+                    if (tag != null) tags.add(Triple(s.x, s.y, tag))
                     items.add(pr[i].third to {
                         drawCircle(
                             Brush.radialGradient(listOf(lerp(base, Color.White, 0.4f), base, lerp(base, Color.Black, 0.4f)),
@@ -1379,6 +1384,16 @@ fun App() {
                     })
                 }
                 items.sortedBy { it.first }.forEach { it.second() }
+                if (tags.isNotEmpty()) {
+                    val nc3 = drawContext.canvas.nativeCanvas
+                    val pt = Paint().apply { textSize = 28f; textAlign = Paint.Align.CENTER; color = 0xFF14462A.toInt(); isFakeBoldText = true }
+                    val pb = Paint().apply { color = 0xF2F4FFF4.toInt() }
+                    for ((tx, ty, nm) in tags) {
+                        val w = pt.measureText(nm) + 16f
+                        nc3.drawRoundRect(tx - w / 2f, ty - 18f, tx + w / 2f, ty + 16f, 8f, 8f, pb)
+                        nc3.drawText(nm, tx, ty + 9f, pt)
+                    }
+                }
                 val meshes = ArrayList<Mesh>()
                 val om = orbMesh
                 if (om != null && orbSel != 99) meshes.add(om)
@@ -1569,6 +1584,7 @@ fun App() {
                                     label = { Text((i + 1).toString() + " : " + String.format(java.util.Locale.US, "%.2f", p.score)) }, modifier = Modifier.padding(2.dp))
                             }
                             FilterChip(selected = !dkShow, onClick = { dkShow = false; focus() }, label = { Text(t("Ligand seul", "Ligand only")) }, modifier = Modifier.padding(2.dp))
+                            FilterChip(selected = dkTags, onClick = { dkTags = !dkTags }, label = { Text(t("Noms des résidus", "Residue names")) }, modifier = Modifier.padding(2.dp))
                         }
                         Row {
                             TextButton(onClick = {

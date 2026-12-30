@@ -253,20 +253,37 @@ fun recElement(type: String): String = when (type) {
 }
 
 /** Résidus dont un atome est à moins de `cut` Å d'un point de la pose : retourne atomes (coordonnées de l'appli, y inversé) et liaisons. */
-fun pocketMol(rec: ReceptorPdbqt, pose: List<DoubleArray>, cut: Double = 4.5, withH: Boolean = false): Mol {
+/** La poche autour d'une pose : les résidus voisins, et le nom à poser sur chaque carbone alpha.
+ *  The pocket around a pose: the nearby residues, and the name to put on each alpha carbon.
+ *  Comme dans la version PC (vue QTAIM/MM) : la pastille prend la place du carbone alpha, puisque
+ *  c'est de lui que part la chaîne latérale ; posée ailleurs, elle ne se lit pas. Les hydrogènes
+ *  des acides aminés ne sont pas repris : la vue doit rester lisible. */
+class Pocket(val mol: Mol, val labels: Map<Int, String>)
+
+fun pocketAround(rec: ReceptorPdbqt, pose: List<DoubleArray>, cut: Double = 4.5): Pocket {
     val keep = HashSet<String>()
     val c2 = cut * cut
+    fun key(a: RecAtom) = "${a.chain}${a.resi}${a.res}"
     for (a in rec.atoms) {
         if (a.type == "HD") continue
-        for (q in pose) { val dx = a.x - q[0]; val dy = a.y - q[1]; val dz = a.z - q[2]; if (dx * dx + dy * dy + dz * dz < c2) { keep.add("${a.chain}${a.resi}${a.res}"); break } }
+        for (q in pose) { val dx = a.x - q[0]; val dy = a.y - q[1]; val dz = a.z - q[2]; if (dx * dx + dy * dy + dz * dz < c2) { keep.add(key(a)); break } }
     }
-    val atoms = rec.atoms.filter { "${it.chain}${it.resi}${it.res}" in keep && (withH || it.type != "HD") }
-        .map { Atom(recElement(it.type), it.x.toFloat(), (-it.y).toFloat(), it.z.toFloat()) }
+    val sel = rec.atoms.filter { key(it) in keep && it.type != "HD" }
+    val atoms = sel.map { Atom(recElement(it.type), it.x.toFloat(), (-it.y).toFloat(), it.z.toFloat()) }
     val bonds = ArrayList<Bond>()
     for (i in atoms.indices) for (j in i + 1 until atoms.size) {
         val a = atoms[i]; val b = atoms[j]
         val dx = a.x - b.x; val dy = a.y - b.y; val dz = a.z - b.z
         if (dx * dx + dy * dy + dz * dz < (1.25f * bl(a.el, b.el)) * (1.25f * bl(a.el, b.el))) bonds.add(Bond(i, j, 1))
     }
-    return Mol(atoms, bonds)
+    val multi = sel.map { it.chain }.distinct().size > 1
+    val labels = HashMap<Int, String>()
+    for ((_, idx) in sel.indices.groupBy { key(sel[it]) }) {
+        val r0 = sel[idx[0]]
+        if (r0.res !in AA) continue                       // ni l'eau ni les métaux ne sont des résidus
+        val ca = idx.firstOrNull { sel[it].name == "CA" }
+            ?: idx.maxByOrNull { i -> bonds.count { it.a == i || it.b == i } } ?: continue
+        labels[ca] = r0.res + r0.resi + (if (multi) ":" + r0.chain else "")
+    }
+    return Pocket(Mol(atoms, bonds), labels)
 }
