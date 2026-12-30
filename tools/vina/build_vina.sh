@@ -6,10 +6,13 @@ set -euo pipefail
 SRC="$(cd "$1" && pwd)"; OUT="$(realpath -m "$2")"; CXX="${3:-g++}"; CC="${4:-gcc}"
 BLIB="${5:-/usr/lib/$(uname -m)-linux-gnu}"; BINC="${6:-/usr/include}"
 HERE="$(cd "$(dirname "$0")" && pwd)"
+# Exécution séquentielle (serial.patch) : obligatoire pour Android, voir le commentaire du patch.
+# Serial execution (serial.patch): required on Android, see the comment inside the patch.
+patch -p1 -N -r - -d "$SRC" < "$HERE/serial.patch" || true
 W="$(mktemp -d)"
 cat > "$W/Makefile" <<EOF
 CXX=$CXX
-FLAGS=-O3 -DNDEBUG -std=c++14 '-DVERSION="v1.2.5"' -I$BINC -I$SRC/src/lib -DBOOST_TIMER_ENABLE_DEPRECATED -w
+FLAGS=-O3 -DNDEBUG -DVINA_SERIAL -std=c++14 '-DVERSION="v1.2.5"' -I$BINC -I$SRC/src/lib -DBOOST_TIMER_ENABLE_DEPRECATED -w
 SRCS=\$(wildcard $SRC/src/lib/*.cpp) $SRC/src/main/main.cpp
 OBJS=\$(patsubst %.cpp,$W/%.o,\$(notdir \$(SRCS)))
 all: \$(OBJS)

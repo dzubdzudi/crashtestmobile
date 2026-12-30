@@ -886,7 +886,10 @@ fun App() {
                     }
                 }
                 makeCodes(start, sel, maxit)
-                if (msg.isEmpty() || !msg.startsWith("ESP")) msg = t("Calcul terminé (E = ", "Calculation done (E = ") + eTot + " Eh)"
+                if (msg.isEmpty() || !msg.startsWith("ESP")) {
+                    val im = if (xFreq) t(" – fréq. imaginaires : ", " – imaginary freq.: ") + vibs.count { it.freq < -5f } else ""
+                    msg = t("Calcul terminé (E = ", "Calculation done (E = ") + eTot + " Eh)" + im
+                }
             } finally { running = false; progress = -1f }
         }
     }
@@ -976,15 +979,15 @@ fun App() {
                 var seed = dkSeed.trim().toIntOrNull() ?: 0
                 if (seed == 0) { seed = (1..2000000000).random(); dkSeed = seed.toString() }
                 val pr = VinaParams(dkExh.toIntOrNull() ?: 8, dkNp.toIntOrNull() ?: 9, 3.0, seed, cores, doubleArrayOf(cx, cy, cz), box, "vina")
-                busyMsg = t("Docking AutoDock Vina en cours…", "AutoDock Vina docking running…")
-                val r = withContext(Dispatchers.IO) { vinaRun(ctx, rec.pdbqt, lig.pdbqt, pr) }
-                if (r.poses.isEmpty()) { msg = "Vina : exit=" + r.code + " " + r.log.lines().filter { it.isNotBlank() }.takeLast(2).joinToString(" | "); return@launch }
+                busyMsg = t("Docking AutoDock Vina en cours…", "AutoDock Vina docking running…"); progress = 0f
+                val r = withContext(Dispatchers.IO) { vinaRun(ctx, rec.pdbqt, lig.pdbqt, pr) { p -> progress = p } }
+                if (r.poses.isEmpty()) { msg = t("Échec du docking (code ", "Docking failed (code ") + r.code + ") " + vinaError(r.log); return@launch }
                 dkRec = rec; dkLigP = lig; dkLigMol = ligMol; dkPoses = r.poses; dkOut = r.outText
                 selectPose(0)
                 lastCodes = listOf(dockCode(seed.toLong()))
                 calcLog += "\n• Vina 1.2.5 – " + pdbName + ", " + r.poses.size + " poses, best " + String.format(java.util.Locale.US, "%.2f", r.poses[0].score) + " kcal/mol\n" + lastCodes[0]
                 msg = t("Docking terminé : meilleure pose ", "Docking done: best pose ") + String.format(java.util.Locale.US, "%.2f", r.poses[0].score) + " kcal/mol"
-            } finally { running = false }
+            } finally { running = false; progress = -1f }
         }
     }
 
@@ -1215,10 +1218,15 @@ fun App() {
                 t("Cœurs xtb : 4 (expérimental)", "xtb cores: 4 (experimental)") to { cores = 4 }
             ))
             TextButton(onClick = { dialog = "info" }) { Text("Info") }
-            Menu(t("Calcul", "Compute"), listOf(
-                t("Calcul xtb (cases à cocher)", "xtb calculation (checkboxes)") to { react = "calc" },
-                t("Docking AutoDock Vina", "AutoDock Vina docking") to { react = "dock" },
+            Menu(t("Réactivité", "Reactivity"), listOf(
+                t("Charges partielles", "Partial charges") to { react = "charges" },
+                t("Orbitales frontières", "Frontier orbitals") to { react = "orb" },
+                t("Fonctions de Fukui", "Fukui functions") to { react = "fukui" },
                 "Scan" to { if (react == "scan" || scanFrames.isEmpty()) { scanFrames = emptyList(); scanPlay = false; picked = emptyList() }; react = "scan" }
+            ))
+            Menu(t("Calcul", "Compute"), listOf(
+                t("Calcul xtb complet", "Full xtb calculation") to { react = "calc" },
+                t("Docking AutoDock Vina", "AutoDock Vina docking") to { react = "dock" }
             ))
         }
         Row(Modifier.horizontalScroll(rememberScrollState())) {
@@ -1429,27 +1437,27 @@ fun App() {
             }
             when (react) {
                 "calc" -> {
-                    Text(t("Calculs à effectuer (cochez) :", "Calculations to run (tick):"), color = Color.White, fontSize = 13.sp)
-                    @Composable fun ck(v: Boolean, f: (Boolean) -> Unit, n: String) {
-                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.clickable { f(!v) }.padding(end = 10.dp)) {
-                            Checkbox(checked = v, onCheckedChange = f); Text(n, fontSize = 13.sp, color = Color.White)
+                    Text(t("Calculs à effectuer :", "Calculations to run:"), color = Color.White, fontSize = 13.sp)
+                    FlowRow {
+                        listOf(
+                            Triple("SP", xSp) { v: Boolean -> xSp = v },
+                            Triple("Opt", xOpt) { v: Boolean -> xOpt = v },
+                            Triple("Freq", xFreq) { v: Boolean -> xFreq = v },
+                            Triple(t("Charges", "Charges"), xChg) { v: Boolean -> xChg = v },
+                            Triple(t("Orbitales", "Orbitals"), xOrb) { v: Boolean -> xOrb = v },
+                            Triple("ESP", xEsp) { v: Boolean -> xEsp = v },
+                            Triple("Fukui", xFuk) { v: Boolean -> xFuk = v },
+                            Triple("TightOpt", xTight) { v: Boolean -> xTight = v }
+                        ).forEach { (nm, v, f) ->
+                            FilterChip(selected = v, onClick = { f(!v) }, label = { Text(nm) }, modifier = Modifier.padding(2.dp))
                         }
                     }
-                    FlowRow {
-                        ck(xSp, { xSp = it }, t("Énergie (point simple)", "Energy (single point)"))
-                        ck(xOpt, { xOpt = it }, t("Optimisation", "Optimization"))
-                        ck(xFreq, { xFreq = it }, t("Fréquences / thermo", "Frequencies / thermo"))
-                        ck(xChg, { xChg = it }, t("Charges (Mulliken, CM5)", "Charges (Mulliken, CM5)"))
-                        ck(xOrb, { xOrb = it }, t("Orbitales frontières", "Frontier orbitals"))
-                        ck(xEsp, { xEsp = it }, t("Potentiel électrostatique (ESP)", "Electrostatic potential (ESP)"))
-                        ck(xFuk, { xFuk = it }, t("Fukui", "Fukui"))
-                    }
+                    Text(t("Méthode et options :", "Method and settings:"), color = Color.White, fontSize = 13.sp)
                     FlowRow {
                         listOf("GFN2" to "GFN2-xTB", "GFN1" to "GFN1-xTB", "GFNFF" to "GFN-FF").forEach { (k, nm) ->
                             FilterChip(selected = xLevel == k, onClick = { xLevel = k }, label = { Text(nm) }, modifier = Modifier.padding(2.dp))
                         }
-                        FilterChip(selected = xTight, onClick = { xTight = !xTight }, label = { Text(t("Précis (tight)", "Tight")) }, modifier = Modifier.padding(2.dp))
-                        listOf(0 to t("Multipl. auto", "Multiplicity auto"), 1 to "singulet", 2 to "doublet", 3 to "triplet").forEach { (k, nm) ->
+                        listOf(0 to t("Multipl. auto", "Multiplicity auto"), 1 to t("singulet", "singlet"), 2 to t("doublet", "doublet"), 3 to t("triplet", "triplet")).forEach { (k, nm) ->
                             FilterChip(selected = xMult == k, onClick = { xMult = k }, label = { Text(nm) }, modifier = Modifier.padding(2.dp))
                         }
                     }
@@ -1549,8 +1557,8 @@ fun App() {
                             FilterChip(selected = dkMetal, onClick = { dkMetal = !dkMetal }, label = { Text(t("Garder les métaux", "Keep metals")) }, modifier = Modifier.padding(2.dp))
                             listOf(1, 2, 4).forEach { c -> FilterChip(selected = cores == c, onClick = { cores = c }, label = { Text(t("Cœurs : ", "Cores: ") + c) }, modifier = Modifier.padding(2.dp)) }
                         }
-                        Text(t("Le ligand est la molécule dessinée (hydrogènes ajoutés si besoin). Vina ignore les charges ; les H non polaires ne sont pas utilisés.",
-                            "The ligand is the drawn molecule (hydrogens added if needed). Vina ignores charges; non-polar hydrogens are not used."), color = Color.Gray, fontSize = 11.sp)
+                        Text(t("Le ligand est la molécule dessinée (hydrogènes ajoutés si besoin). Vina ignore les charges ; les H non polaires ne sont pas utilisés. Le docking tourne sur un seul cœur : comptez quelques minutes, et baissez l'exhaustiveness pour aller plus vite.",
+                            "The ligand is the drawn molecule (hydrogens added if needed). Vina ignores charges; non-polar hydrogens are not used. Docking runs on a single core: expect a few minutes, and lower the exhaustiveness to go faster."), color = Color.Gray, fontSize = 11.sp)
                         Button(onClick = { runDock() }) { Text(t("Docker", "Dock")) }
                     }
                     if (dkPoses.isNotEmpty()) {

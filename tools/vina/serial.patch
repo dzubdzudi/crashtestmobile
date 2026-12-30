@@ -1,0 +1,36 @@
+--- a/src/lib/parallel.h
++++ b/src/lib/parallel.h
+@@ -158,11 +158,23 @@
+ 
+ template<typename F, typename Container, typename Input, bool Sync = false>
+ struct parallel_iter { 
++#ifdef VINA_SERIAL
++	/* Lilian : exécution séquentielle, sans aucun thread. Android tue le processus (SIGSYS) quand
++	   une bibliothèque C statique crée un thread, les signaux étant masqués pendant la création.
++	   Lilian: run serially, without creating any thread. Android kills the process (SIGSYS) when a
++	   statically linked C library creates a thread, because signals are masked while it is set up. */
++	parallel_iter(const F* f, sz num_threads) : a(f) {}
++	void run(Container& v) {
++		a.v = &v;
++		VINA_FOR_IN(i, v) a(i);
++	}
++#else
+ 	parallel_iter(const F* f, sz num_threads) : a(f), pf(&a, num_threads) {}
+ 	void run(Container& v) {
+ 		a.v = &v;
+ 		pf.run(v.size());
+ 	}
++#endif
+ private:
+ 	struct aux {
+ 		const F* f;
+@@ -174,7 +186,9 @@
+ 		}
+ 	};
+ 	aux a;
++#ifndef VINA_SERIAL
+ 	parallel_for<aux, Sync> pf;
++#endif
+ };
+ 
+ #endif

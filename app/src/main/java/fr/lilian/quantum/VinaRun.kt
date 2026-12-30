@@ -58,7 +58,7 @@ fun poseAtomsToMol(lig: Mol, order: List<Int>, p: VinaPose): Mol {
     return Mol(atoms, bonds)
 }
 
-fun vinaRun(ctx: Context, rec: String, lig: String, p: VinaParams, tick: (File) -> Unit = {}): VinaResult {
+fun vinaRun(ctx: Context, rec: String, lig: String, p: VinaParams, prog: (Float) -> Unit = {}): VinaResult {
     val dir = File(ctx.cacheDir, "vina").apply { mkdirs() }
     dir.listFiles()?.forEach { it.delete() }
     File(dir, "rec.pdbqt").writeText(rec)
@@ -74,7 +74,9 @@ fun vinaRun(ctx: Context, rec: String, lig: String, p: VinaParams, tick: (File) 
         "--energy_range", f(p.energyRange), "--scoring", p.scoring
     )
     if (p.seed != 0) { cmd.add("--seed"); cmd.add(p.seed.toString()) }
-    cmd.add("--cpu"); cmd.add(maxOf(1, if (p.cpu > 0) p.cpu else Runtime.getRuntime().availableProcessors()).toString())
+    // Vina est compilé sans threads pour Android (voir tools/vina/serial.patch) : un seul « cœur ».
+    // Vina is built without threads for Android (see tools/vina/serial.patch): a single "cpu".
+    cmd.add("--cpu"); cmd.add("1")
     val pb = ProcessBuilder(cmd).directory(dir).redirectErrorStream(true)
     val env = pb.environment()
     env["GLIBC_TUNABLES"] = "glibc.pthread.rseq=0"
@@ -82,16 +84,37 @@ fun vinaRun(ctx: Context, rec: String, lig: String, p: VinaParams, tick: (File) 
     return try {
         val pr = pb.start()
         curProc = pr
-        var out = ""
-        val th = Thread { out = pr.inputStream.bufferedReader().readText() }
-        th.start()
-        while (th.isAlive) { tick(dir); Thread.sleep(600) }
-        th.join()
+        // Vina écrit une barre d'avancement de 51 étoiles : on la lit au vol pour le pourcentage.
+        // Vina prints a 51-star progress bar: it is read on the fly to give the percentage.
+        val sb = StringBuilder()
+        val buf = CharArray(512)
+        val rd = pr.inputStream.bufferedReader()
+        var stars = 0
+        while (true) {
+            val n = rd.read(buf)
+            if (n < 0) break
+            sb.append(buf, 0, n)
+            var k = 0
+            for (i in 0 until n) if (buf[i] == '*') k++
+            if (k > 0) { stars += k; prog((stars / 51f).coerceIn(0f, 1f)) }
+        }
         val c = pr.waitFor()
         curProc = null
         val o = File(dir, "out.pdbqt").takeIf { it.exists() }?.readText() ?: ""
-        VinaResult(c, out, parseVinaOut(o), o)
+        VinaResult(c, sb.toString(), parseVinaOut(o), o)
     } catch (e: Exception) { VinaResult(-2, "Erreur: " + e.message, emptyList(), "") }
+}
+
+/** Journal de Vina sans la barre d'avancement. / Vina log without its progress bar. */
+fun vinaClean(log: String): String = log.lines()
+    .filter { l -> l.isNotBlank() && !l.startsWith("0%") && l.none { it == '*' } && !l.trim().all { it == '-' || it == '|' } }
+    .joinToString("\n")
+
+/** Message court tiré du journal, pour un échec. / Short message taken from the log, when it fails. */
+fun vinaError(log: String): String {
+    val l = vinaClean(log).lines().filter { it.isNotBlank() }
+    val m = l.takeLast(2).joinToString(" – ").trim()
+    return if (m.length > 160) m.take(160) + "…" else m
 }
 
 /** Télécharge un PDB depuis rcsb.org (seule opération réseau de l'appli) ; copie en cache dans filesDir/pdb. */
